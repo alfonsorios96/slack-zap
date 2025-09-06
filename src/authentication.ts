@@ -1,17 +1,22 @@
 import type { ZObject, Bundle, Authentication } from "zapier-platform-core";
 
 const getAccessToken = async (z: ZObject, bundle: Bundle) => {
+  const params = new URLSearchParams({
+    client_id: process.env.CLIENT_ID || '',
+    client_secret: process.env.CLIENT_SECRET || '',
+    code: String(bundle.inputData.code),
+    grant_type: "authorization_code",
+    redirect_uri: String(bundle.inputData.redirect_uri),
+  });
+
   const response = await z.request({
     url: "https://slack.com/api/oauth.v2.access",
     method: "POST",
-    body: {
-      client_id: process.env.CLIENT_ID,
-      client_secret: process.env.CLIENT_SECRET,
-      code: bundle.inputData.code, // Zapier inyecta este code automáticamente
-      grant_type: "authorization_code",
-      redirect_uri: bundle.inputData.redirect_uri, // también lo maneja Zapier, pero puedes dejarlo explícito
+    body: params.toString(),
+    headers: { 
+      "content-type": "application/x-www-form-urlencoded",
+      "accept": "application/json",
     },
-    headers: { "content-type": "application/x-www-form-urlencoded" },
   });
 
   if (!response.data.ok) {
@@ -29,16 +34,21 @@ const getAccessToken = async (z: ZObject, bundle: Bundle) => {
 };
 
 const refreshAccessToken = async (z: ZObject, bundle: Bundle) => {
+  const params = new URLSearchParams({
+    client_id: process.env.CLIENT_ID || '',
+    client_secret: process.env.CLIENT_SECRET || '',
+    grant_type: "refresh_token",
+    refresh_token: String(bundle.authData.refresh_token || ''),
+  });
+
   const response = await z.request({
     url: "https://slack.com/api/oauth.v2.access",
-    method: "POST",
-    body: {
-      client_id: process.env.CLIENT_ID,
-      client_secret: process.env.CLIENT_SECRET,
-      grant_type: "refresh_token",
-      refresh_token: bundle.authData.refresh_token,
+    method: "POST", 
+    body: params.toString(),
+    headers: { 
+      "content-type": "application/x-www-form-urlencoded",
+      "accept": "application/json",
     },
-    headers: { "content-type": "application/x-www-form-urlencoded" },
   });
 
   if (!response.data.ok) {
@@ -55,8 +65,24 @@ const refreshAccessToken = async (z: ZObject, bundle: Bundle) => {
   };
 };
 
-const test = (z: ZObject) =>
-  z.request({ url: "https://slack.com/api/auth.test" }).then((resp) => resp.data);
+const test = async (z: ZObject, bundle: Bundle) => {
+  const response = await z.request({ 
+    url: "https://slack.com/api/auth.test",
+    headers: {
+      'Authorization': `Bearer ${bundle.authData.access_token}`,
+    }
+  });
+  
+  if (!response.data.ok) {
+    throw new z.errors.Error(
+      `Slack auth test failed: ${response.data.error}`,
+      "AuthTestError",
+      response.status
+    );
+  }
+  
+  return response.data;
+};
 
 export default {
   type: "oauth2",
@@ -64,7 +90,7 @@ export default {
     authorizeUrl: {
       url: "https://slack.com/oauth/v2/authorize",
       params: {
-        scope: "chat:write channels:read groups:read",
+        scope: "channels:read groups:read chat:write chat:write.public users:read team:read",
       },
     },
     getAccessToken,
