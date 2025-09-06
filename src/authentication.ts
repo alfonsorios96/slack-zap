@@ -1,13 +1,36 @@
 import type { ZObject, Bundle, Authentication } from "zapier-platform-core";
 
 const getAccessToken = async (z: ZObject, bundle: Bundle) => {
+  z.console.log('CLIENT_ID:', process.env.CLIENT_ID ? 'SET' : 'NOT SET');
+  z.console.log('CLIENT_SECRET:', process.env.CLIENT_SECRET ? 'SET' : 'NOT SET');
+  z.console.log('Code:', bundle.inputData.code ? 'RECEIVED' : 'MISSING');
+  z.console.log('Redirect URI:', bundle.inputData.redirect_uri);
+
+  if (!process.env.CLIENT_ID || !process.env.CLIENT_SECRET) {
+    throw new z.errors.Error(
+      'CLIENT_ID or CLIENT_SECRET environment variables are not set',
+      "ConfigError",
+      500
+    );
+  }
+
+  if (!bundle.inputData.code) {
+    throw new z.errors.Error(
+      'Authorization code is missing from OAuth flow',
+      "AuthError", 
+      400
+    );
+  }
+
   const params = new URLSearchParams({
-    client_id: process.env.CLIENT_ID || '',
-    client_secret: process.env.CLIENT_SECRET || '',
+    client_id: process.env.CLIENT_ID,
+    client_secret: process.env.CLIENT_SECRET,
     code: String(bundle.inputData.code),
     grant_type: "authorization_code",
     redirect_uri: String(bundle.inputData.redirect_uri),
   });
+
+  z.console.log('OAuth request params:', params.toString());
 
   const response = await z.request({
     url: "https://slack.com/api/oauth.v2.access",
@@ -19,9 +42,12 @@ const getAccessToken = async (z: ZObject, bundle: Bundle) => {
     },
   });
 
+  z.console.log('Slack OAuth response status:', response.status);
+  z.console.log('Slack OAuth response:', JSON.stringify(response.data, null, 2));
+
   if (!response.data.ok) {
     throw new z.errors.Error(
-      `Slack OAuth error: ${response.data.error}`,
+      `Slack OAuth error: ${response.data.error}. Details: ${JSON.stringify(response.data)}`,
       "AuthError",
       response.status
     );
@@ -90,7 +116,7 @@ export default {
     authorizeUrl: {
       url: "https://slack.com/oauth/v2/authorize",
       params: {
-        scope: "channels:read groups:read chat:write chat:write.public users:read team:read",
+        scope: "channels:read chat:write groups:read team:read users:read",
       },
     },
     getAccessToken,
